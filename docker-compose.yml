@@ -1,0 +1,59 @@
+services:
+
+  # ── Endee Vector Database ────────────────────────────────────────────────
+  endee:
+    image: endeeio/endee-server:latest
+    container_name: endee-server
+    ports:
+      - "8080:8080"
+    ulimits:
+      nofile: 100000
+    environment:
+      NDD_NUM_THREADS: 0          # auto-detect CPU threads
+      NDD_AUTH_TOKEN: ""          # leave empty for no auth (dev mode)
+    volumes:
+      - endee-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── FastAPI Backend ───────────────────────────────────────────────────────
+  backend:
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.backend
+    container_name: docmind-backend
+    ports:
+      - "8000:8000"
+    environment:
+      ENDEE_BASE_URL: "http://endee:8080/api/v1"
+      ENDEE_AUTH_TOKEN: ""
+      OPENAI_API_KEY: "${OPENAI_API_KEY}"
+      OPENAI_MODEL: "gpt-4o-mini"
+      CHUNK_SIZE: "512"
+      CHUNK_OVERLAP: "64"
+      TOP_K: "5"
+    depends_on:
+      endee:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ── Streamlit Frontend ────────────────────────────────────────────────────
+  frontend:
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.frontend
+    container_name: docmind-frontend
+    ports:
+      - "8501:8501"
+    environment:
+      API_BASE: "http://backend:8000"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  endee-data:
